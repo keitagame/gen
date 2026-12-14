@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>メガドライブ エミュレータ</title>
+    <style>
+      @font-face {
+        font-family: "Renner";
+        src: url("Renner.ttf") format("truetype");
+        font-weight: normal;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        --bg: #dcd8d2;
+        --panel: #eceae6;
+        --ink: #25222b;
+        --muted: #6c6874;
+        --line: #ffffff;
+        --accent: #ffffff;
+        --on-accent: #fff;
+        --screen: #000;
+        box-sizing: border-box;
+        font-family: "Renner", sans-serif;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #1b1a20;
+          --panel: #25232c;
+          --ink: #ffffff;
+          --muted: #9a96a6;
+          --line: #3a3745;
+          --accent: #000000;
+          --on-accent: #ffffff;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"] {
+        --bg: #1b1a20;
+        --panel: #25232c;
+        --ink: #ebe8f2;
+        --muted: #9a96a6;
+        --line: #3a3745;
+        --accent: #fdfdfd;
+        --on-accent: #17142a;
+        color-scheme: dark;
+      }
+      html {
+        scroll-padding-top: env(safe-area-inset-top, 0px);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        touch-action: none;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        background: #000;
+        color: var(--ink);
+      }
+      main {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+      }
+      #stage {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        container-type: size;
+        display: grid;
+        place-items: center;
+        background: var(--screen);
+      }
+      canvas {
+        display: block;
+        width: min(100cqw, 133.333cqh);
+        aspect-ratio: 4/3;
+        image-rendering: pixelated;
+        background: var(--screen);
+      }
+      #empty {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #stage.drag {
+        outline: 3px dashed var(--accent);
+        outline-offset: -8px;
+      }
+      b {
+        border: 1px solid rgb(96, 96, 96);
+      }
+      button,
+      select {
+        font: inherit;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      #tp {
+        --u: clamp(56px, 17vmin, 88px);
+        --pad: max(16px, env(safe-area-inset-left));
+        --padr: max(16px, env(safe-area-inset-right));
+        position: fixed;
+        inset: 0;
+        display: none;
+        pointer-events: none;
+        z-index: 5;
+      }
+      #tp.on {
+        display: block;
+      }
+      #tp * {
+        pointer-events: auto;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #tp b {
+        position: absolute;
+        display: grid;
+        place-items: center;
+        background: rgba(255, 255, 255, 0.18);
+        color: rgba(255, 255, 255, 0.85);
+        font-weight: 700;
+        font-size: calc(var(--u) * 0.36);
+      }
+      #tp b.p {
+        background: rgba(255, 255, 255, 0.45);
+      }
+      #tp .pad {
+        position: absolute;
+        width: calc(var(--u) * 3.2);
+        height: calc(var(--u) * 3.2);
+        bottom: calc(var(--u) * 0.4 + env(safe-area-inset-bottom));
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      #dpad {
+        left: var(--pad);
+      }
+      #face {
+        right: var(--padr);
+      }
+      #tp .pad b {
+        width: var(--u);
+        height: var(--u);
+        border-radius: 50%;
+        pointer-events: none;
+      }
+      #tp .pad [data-b="UP"],
+      #tp .pad [data-b="Y"] {
+        left: calc(var(--u) * 1.1);
+        top: calc(var(--u) * 0.2);
+      }
+      #tp .pad [data-b="DOWN"],
+      #tp .pad [data-b="B"] {
+        left: calc(var(--u) * 1.1);
+        top: calc(var(--u) * 2);
+      }
+      #tp .pad [data-b="LEFT"],
+      #tp .pad [data-b="A"] {
+        left: calc(var(--u) * 0.2);
+        top: calc(var(--u) * 1.1);
+      }
+      #tp .pad [data-b="RIGHT"],
+      #tp .pad [data-b="C"] {
+        left: calc(var(--u) * 2);
+        top: calc(var(--u) * 1.1);
+      }
+      #dpad b::before {
+        content: "";
+        width: 0;
+        height: 0;
+        border-style: solid;
+        border-color: transparent;
+      }
+      #dpad [data-b="UP"]::before {
+        border-width: 0 calc(var(--u) * 0.17) calc(var(--u) * 0.26);
+        border-bottom-color: currentColor;
+      }
+      #dpad [data-b="DOWN"]::before {
+        border-width: calc(var(--u) * 0.26) calc(var(--u) * 0.17) 0;
+        border-top-color: currentColor;
+      }
+      #dpad [data-b="LEFT"]::before {
+        border-width: calc(var(--u) * 0.17) calc(var(--u) * 0.26) calc(var(--u) * 0.17) 0;
+        border-right-color: currentColor;
+      }
+      #dpad [data-b="RIGHT"]::before {
+        border-width: calc(var(--u) * 0.17) 0 calc(var(--u) * 0.17) calc(var(--u) * 0.26);
+        border-left-color: currentColor;
+      }
+      #tp .sh {
+        width: calc(var(--u) * 1.6);
+        height: calc(var(--u) * 0.7);
+        border-radius: calc(var(--u) * 0.2);
+        bottom: calc(var(--u) * 4 + env(safe-area-inset-bottom));
+      }
+      #tp .sh.l {
+        left: var(--pad);
+      }
+      #tp .sh.r {
+        right: var(--padr);
+      }
+      #ss {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: calc(var(--u) * 0.5 + env(safe-area-inset-bottom));
+        display: flex;
+        gap: calc(var(--u) * 0.25);
+        pointer-events: none;
+      }
+      #ss b {
+        position: static;
+        width: calc(var(--u) * 1.3);
+        height: calc(var(--u) * 0.5);
+        border-radius: calc(var(--u) * 0.25);
+        font-size: calc(var(--u) * 0.24);
+      }
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: var(--bg);
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 0.88rem;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+        z-index: 30;
+      }
+      #toast.on {
+        opacity: 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #toast {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="status" hidden></div>
+      <div id="stage">
+        <canvas id="cv" width="320" height="224" aria-label="ゲーム画面"></canvas>
+        <div id="empty"><button class="primary" id="pick2">ROMを開く</button></div>
+      </div>
+    </main>
+    <div id="toast" role="status"></div>
+    <div id="tp" aria-hidden="true">
+      <div id="dpad" class="pad">
+        <b data-b="UP"></b><b data-b="DOWN"></b><b data-b="LEFT"></b><b data-b="RIGHT"></b>
+      </div>
+      <div id="face" class="pad">
+        <b data-b="Y">Y</b><b data-b="A">A</b><b data-b="C">C</b><b data-b="B">B</b>
+      </div>
+      <b class="sh l" data-b="X">X</b><b class="sh r" data-b="Z">Z</b>
+      <div id="ss"><b data-b="MODE">Mode</b><b data-b="START">Start</b></div>
+    </div>
+    <input type="file" id="file" accept=".md,.gen,.bin,.smd" hidden />
+
+    <!-- Genesis Plus GX (Emscripten) -->
+    <script src="genplus.js"></script>
+    <script>
+      (function () {
+        "use strict";
+        var $ = function (i) {
+          return document.getElementById(i);
+        };
+        var cv = $("cv"),
+          cx = cv.getContext("2d"),
+          stage = $("stage"),
+          imageData = cx.createImageData(320, 224),
+          out32 = new Uint32Array(imageData.data.buffer);
+
+        /* ---- genplus.wasm 固有のメモリ配置(このビルド専用) ---- */
+        var ADDR_PITCH = 11682032, // bitmap.pitch
+          ADDR_VP = 11682036; // viewport {x,y,w,h,ow,oh,changed}(x,yはボーダー幅)
+        var SAMPLE_RATE = 44100;
+        var MAX_ROM = 10 * 1024 * 1024;
+
+        /* ---- ボタン(Genesis Plus GXのビット配置と同じ) ---- */
+        var MASK = {
+          UP: 0x001, DOWN: 0x002, LEFT: 0x004, RIGHT: 0x008,
+          B: 0x010, C: 0x020, A: 0x040, START: 0x080,
+          X: 0x100, Y: 0x200, Z: 0x400, MODE: 0x800,
+        };
+        /* wasm_input_update が読む float 配列(index) */
+        var BTN_IDX = { Z: 8, C: 9, A: 10, B: 11, Y: 12, X: 13, MODE: 14, START: 15 };
+
+        var KEYS = {
+          KeyZ: MASK.A, KeyX: MASK.B, KeyC: MASK.C,
+          KeyA: MASK.X, KeyS: MASK.Y, KeyD: MASK.Z,
+          Enter: MASK.START, ShiftLeft: MASK.MODE, ShiftRight: MASK.MODE,
+          ArrowUp: MASK.UP, ArrowDown: MASK.DOWN, ArrowLeft: MASK.LEFT, ArrowRight: MASK.RIGHT,
+        };
+        var PADBTN = {
+          2: MASK.A, 0: MASK.B, 1: MASK.C,
+          4: MASK.X, 3: MASK.Y, 5: MASK.Z,
+          8: MASK.MODE, 9: MASK.START,
+          12: MASK.UP, 13: MASK.DOWN, 14: MASK.LEFT, 15: MASK.RIGHT,
+        };
+
+        var core = null, // {m, mem}
+          romData = null,
+          romName = "",
+          running = false,
+          paused = false,
+          autoPaused = false,
+          held = 0,
+          touchHeld = 0,
+          ptrs = {},
+          acc = 0,
+          last = 0,
+          frameMs = 1000 / 59.92,
+          fpsKnown = false,
+          wasmModule = null;
+
+        var tt = 0;
+        function toast(t) {
+          var e = $("toast");
+          e.textContent = t;
+          e.className = "on";
+          clearTimeout(tt);
+          tt = setTimeout(function () {
+            e.className = "";
+          }, 2200);
+        }
+        function status(t) {
+          $("status").textContent = t;
+        }
+
+        /* ---------- コア生成 ---------- */
+        async function getWasmModule() {
+          if (!wasmModule) {
+            var res = await fetch("genplus.wasm");
+            if (!res.ok) throw new Error("genplus.wasm を取得できません (" + res.status + ")");
+            wasmModule = await WebAssembly.compile(await res.arrayBuffer());
+          }
+          return wasmModule;
+        }
+        async function createCore() {
+          var wm = await getWasmModule(),
+            mem = null;
+          var m = await Module({
+            instantiateWasm: function (info, receive) {
+              WebAssembly.instantiate(wm, info).then(function (inst) {
+                mem = inst.exports.l; // exported memory
+                receive(inst, wm);
+              });
+              return {};
+            },
+          });
+          return { m: m, mem: mem };
+        }
+
+        /* ---------- オーディオ ---------- */
+        var actx = null,
+          nextT = 0;
+        function ensureAudio() {
+          if (!actx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            try {
+              actx = new AC({ sampleRate: SAMPLE_RATE });
+            } catch (e) {
+              actx = new AC();
+            }
+          }
+          if (actx.state === "suspended") actx.resume();
+        }
+        function pushAudio(n) {
+          if (!actx || actx.state !== "running" || n <= 0) return;
+          if (n > 2048) n = 2048;
+          var buf = actx.createBuffer(2, n, SAMPLE_RATE),
+            m = core.m,
+            mb = core.mem.buffer;
+          buf.getChannelData(0).set(new Float32Array(mb, m._get_web_audio_l_ref(), n));
+          buf.getChannelData(1).set(new Float32Array(mb, m._get_web_audio_r_ref(), n));
+          var now = actx.currentTime;
+          if (nextT < now + 0.02) nextT = now + 0.06; // アンダーラン → 立て直し
+          if (nextT - now > 0.3) return; // 溜まりすぎ → 捨てる
+          var s = actx.createBufferSource();
+          s.buffer = buf;
+          s.connect(actx.destination);
+          s.start(nextT);
+          nextT += n / SAMPLE_RATE;
+        }
+
+        /* ---------- 入力 ---------- */
+        function pollPad() {
+          var m = held | touchHeld,
+            pads = navigator.getGamepads ? navigator.getGamepads() : [];
+          for (var i = 0; i < pads.length; i++) {
+            var g = pads[i];
+            if (!g || !g.connected) continue;
+            for (var b in PADBTN) {
+              if (g.buttons[b] && g.buttons[b].pressed) m |= PADBTN[b];
+            }
+            if (g.axes[0] < -0.5) m |= MASK.LEFT;
+            if (g.axes[0] > 0.5) m |= MASK.RIGHT;
+            if (g.axes[1] < -0.5) m |= MASK.UP;
+            if (g.axes[1] > 0.5) m |= MASK.DOWN;
+            break;
+          }
+          return m;
+        }
+        function syncInput() {
+          var m = core.m,
+            mask = pollPad(),
+            f = new Float32Array(core.mem.buffer, m._get_input_buffer_ref(), 32);
+          f.fill(0);
+          for (var n in BTN_IDX) if (mask & MASK[n]) f[BTN_IDX[n]] = 1;
+          if (mask & MASK.UP) f[7] = -1;
+          else if (mask & MASK.DOWN) f[7] = 1;
+          if (mask & MASK.LEFT) f[6] = -1;
+          else if (mask & MASK.RIGHT) f[6] = 1;
+          m._wasm_input_update();
+        }
+
+        /* ---------- 描画 ---------- */
+        function draw() {
+          var mb = core.mem.buffer,
+            u32 = new Uint32Array(mb),
+            vp = ADDR_VP >> 2,
+            w = u32[vp + 2] + 2 * u32[vp],
+            h = u32[vp + 3] + 2 * u32[vp + 1],
+            pitch = u32[ADDR_PITCH >> 2] >> 2,
+            base = core.m._get_frame_buffer_ref() >> 2;
+          if (w < 1 || h < 1 || w > 640 || h > 480) return;
+          if (cv.width !== w || cv.height !== h) {
+            cv.width = w;
+            cv.height = h;
+            imageData = cx.createImageData(w, h);
+            out32 = new Uint32Array(imageData.data.buffer);
+          }
+          var o = 0;
+          for (var y = 0; y < h; y++) {
+            var s = base + y * pitch;
+            for (var x = 0; x < w; x++) {
+              var p = u32[s + x];
+              // wasm出力は 0xFFRRGGBB → canvas用 RGBA(リトルエンディアンで 0xAABBGGRR)
+              out32[o++] = (p & 0xff00ff00) | ((p >> 16) & 0xff) | ((p & 0xff) << 16);
+            }
+          }
+          cx.putImageData(imageData, 0, 0);
+        }
+
+        /* ---------- メインループ ---------- */
+        function runFrame() {
+          var m = core.m;
+          syncInput();
+          m._tick();
+          var n = m._sound();
+          if (!fpsKnown && n > 0) {
+            frameMs = n > 800 ? 1000 / 50 : 1000 / 59.92; // PAL / NTSC
+            fpsKnown = true;
+          }
+          pushAudio(n);
+        }
+        function tick(t) {
+          requestAnimationFrame(tick);
+          if (!running || paused || !core) {
+            last = t;
+            return;
+          }
+          acc += Math.min(t - last, 100);
+          last = t;
+          try {
+            var n = 0;
+            while (acc >= frameMs && n < 3) {
+              runFrame();
+              acc -= frameMs;
+              n++;
+            }
+            if (acc > frameMs * 3) acc = 0;
+            if (n > 0) draw();
+          } catch (err) {
+            paused = true;
+            status("Stopped: " + err.message);
+            toast("エラーで停止しました: " + err.message);
+            console.error(err);
+          }
+        }
+
+        /* ---------- ROM ---------- */
+        async function boot(bytes) {
+          core = await createCore();
+          core.m._init();
+          var ptr = core.m._get_rom_buffer_ref(bytes.length);
+          new Uint8Array(core.mem.buffer).set(bytes, ptr);
+          core.m._start();
+          fpsKnown = false;
+          frameMs = 1000 / 59.92;
+          acc = 0;
+          nextT = 0;
+          last = performance.now();
+          running = true;
+          paused = false;
+        }
+        async function openRom(file) {
+          try {
+            ensureAudio();
+            var bytes = new Uint8Array(await file.arrayBuffer());
+            if (bytes.length > MAX_ROM) throw new Error("ROMが大きすぎます(最大10MB)");
+            running = false;
+            romData = bytes;
+            romName = file.name.replace(/\.[^.]+$/, "");
+            await boot(romData);
+            $("empty").style.display = "none";
+            document.title = romName + " - メガドライブ エミュレータ";
+            status("Running: " + romName);
+          } catch (err) {
+            toast("ROMを読み込めませんでした: " + err.message);
+            console.error(err);
+            if (location.protocol === "file:") toast("file:// では動きません。ローカルサーバー経由で開いてください");
+          }
+        }
+
+        function setPaused(p) {
+          paused = p;
+          if (actx) (p ? actx.suspend() : actx.resume());
+          nextT = 0;
+          last = performance.now();
+        }
+        function togglePause() {
+          if (!running || !core) return;
+          setPaused(!paused);
+          status(paused ? romName + " 一時停止中" : "Running: " + romName);
+          toast(paused ? "一時停止" : "再開");
+        }
+        async function resetGame() {
+          if (!romData) return;
+          try {
+            running = false;
+            await boot(romData);
+            if (actx) actx.resume();
+            toast("リセットしました");
+          } catch (err) {
+            toast("リセットに失敗しました");
+            console.error(err);
+          }
+        }
+        function fullscreen() {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else if (stage.requestFullscreen) stage.requestFullscreen();
+        }
+
+        $("pick2").onclick = function () {
+          $("file").click();
+        };
+        $("file").onchange = function (e) {
+          var f = e.target.files[0];
+          e.target.value = "";
+          if (f) openRom(f);
+        };
+
+        ["dragenter", "dragover"].forEach(function (n) {
+          window.addEventListener(n, function (e) {
+            e.preventDefault();
+            stage.classList.add("drag");
+          });
+        });
+        ["dragleave", "drop"].forEach(function (n) {
+          window.addEventListener(n, function (e) {
+            e.preventDefault();
+            stage.classList.remove("drag");
+          });
+        });
+        window.addEventListener("drop", function (e) {
+          var f = e.dataTransfer && e.dataTransfer.files[0];
+          if (f) openRom(f);
+        });
+
+        window.addEventListener("keydown", function (e) {
+          ensureAudio();
+          if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+          if (KEYS[e.code]) {
+            held |= KEYS[e.code];
+            e.preventDefault();
+          } else if (e.repeat) {
+            return;
+          } else if (e.code === "KeyP") {
+            togglePause();
+          } else if (e.code === "KeyO") {
+            $("file").click();
+          } else if (e.code === "KeyR") {
+            resetGame();
+          } else if (e.code === "KeyF") {
+            fullscreen();
+          }
+        });
+        window.addEventListener("keyup", function (e) {
+          if (KEYS[e.code]) {
+            held &= ~KEYS[e.code];
+            e.preventDefault();
+          }
+        });
+        window.addEventListener("blur", function () {
+          held = 0;
+        });
+        window.addEventListener("pointerdown", ensureAudio, true);
+
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) {
+            if (running && !paused) {
+              togglePause();
+              autoPaused = true;
+            }
+          } else if (autoPaused) {
+            autoPaused = false;
+            if (paused) togglePause();
+          }
+        });
+
+        /* ---------- タッチコントローラ ---------- */
+        var tp = $("tp");
+        var THUMB = 0.72;
+        function padHits(pad, px, py, on) {
+          var bs = pad.querySelectorAll("[data-b]"), i, r, rad, dx, dy;
+          for (i = 0; i < bs.length; i++) {
+            r = bs[i].getBoundingClientRect();
+            rad = r.width / 2;
+            dx = px - (r.left + rad);
+            dy = py - (r.top + r.height / 2);
+            if (Math.sqrt(dx * dx + dy * dy) < rad * (1 + THUMB)) on[bs[i].dataset.b] = 1;
+          }
+        }
+        function recalc() {
+          var m = 0, on = {}, id, o, n;
+          for (id in ptrs) {
+            o = ptrs[id];
+            if (o.el.classList.contains("pad")) padHits(o.el, o.x, o.y, on);
+            else on[o.el.dataset.b] = 1;
+          }
+          if (on.LEFT && on.RIGHT) on.LEFT = on.RIGHT = 0;
+          if (on.UP && on.DOWN) on.UP = on.DOWN = 0;
+          for (n in on) if (on[n]) m |= MASK[n];
+          touchHeld = m;
+          Array.prototype.forEach.call(tp.querySelectorAll("[data-b]"), function (b) {
+            b.classList.toggle("p", !!on[b.dataset.b]);
+          });
+        }
+        tp.addEventListener("pointerdown", function (e) {
+          var el = e.target.closest("[data-b],.pad");
+          if (!el) return;
+          e.preventDefault();
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch (x) {}
+          ptrs[e.pointerId] = { el: el, x: e.clientX, y: e.clientY };
+          recalc();
+        });
+        tp.addEventListener("pointermove", function (e) {
+          var o = ptrs[e.pointerId];
+          if (o) {
+            o.x = e.clientX;
+            o.y = e.clientY;
+            recalc();
+          }
+        });
+        ["pointerup", "pointercancel"].forEach(function (n) {
+          tp.addEventListener(n, function (e) {
+            delete ptrs[e.pointerId];
+            recalc();
+          });
+        });
+        tp.addEventListener("contextmenu", function (e) {
+          e.preventDefault();
+        });
+
+        ["gesturestart", "gesturechange", "gestureend"].forEach(function (n) {
+          document.addEventListener(n, function (e) {
+            e.preventDefault();
+          });
+        });
+        var lastTouchEnd = 0;
+        document.addEventListener(
+          "touchend",
+          function (e) {
+            var now = Date.now();
+            if (now - lastTouchEnd < 350 && e.target.tagName !== "BUTTON") e.preventDefault();
+            lastTouchEnd = now;
+          },
+          { passive: false }
+        );
+        document.addEventListener(
+          "touchmove",
+          function (e) {
+            if (e.touches.length > 1) e.preventDefault();
+          },
+          { passive: false }
+        );
+        window.addEventListener(
+          "pointerdown",
+          function (e) {
+            if (e.pointerType === "touch") tp.classList.add("on");
+          },
+          true
+        );
+        window.addEventListener(
+          "keydown",
+          function () {
+            tp.classList.remove("on");
+          },
+          true
+        );
+
+        status("ROMを読み込んでください");
+        requestAnimationFrame(tick);
+      })();
+    </script>
+  </body>
+</html>
