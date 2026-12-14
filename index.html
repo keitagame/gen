@@ -475,13 +475,14 @@
             imageData = cx.createImageData(w, h);
             out32 = new Uint32Array(imageData.data.buffer);
           }
+          // このビルドは横2倍(640幅)・縦は偶数ラインのみ(2*pitch間隔)で出力する
+          // → 2ピクセルおき・2ラインおきに間引いて元の解像度に戻す
           var o = 0;
           for (var y = 0; y < h; y++) {
-            var s = base + y * pitch;
+            var s = base + y * 2 * pitch;
             for (var x = 0; x < w; x++) {
-              var p = u32[s + x];
-              // wasm出力は 0xFFRRGGBB → canvas用 RGBA(リトルエンディアンで 0xAABBGGRR)
-              out32[o++] = (p & 0xff00ff00) | ((p >> 16) & 0xff) | ((p & 0xff) << 16);
+              // wasm出力は既にcanvas用RGBA(リトルエンディアンで 0xAABBGGRR)なのでそのまま使う
+              out32[o++] = u32[s + x * 2] | 0xff000000;
             }
           }
           cx.putImageData(imageData, 0, 0);
